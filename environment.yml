@@ -1,0 +1,23 @@
+name: bishkek-pm25-a1
+channels:
+  - conda-forge
+  - pytorch
+  - defaults
+dependencies:
+  - python=3.12
+  - pip
+  - numpy
+  - pandas
+  - scipy
+  - scikit-learn
+  - matplotlib
+  - pyarrow
+  - requests
+  - statsmodels
+  - lightgbm
+  - pip:
+      - torch
+      - neuralforecast
+      - darts
+      - jupyter
+      - ipykernel
