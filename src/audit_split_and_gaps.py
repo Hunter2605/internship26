@@ -3,7 +3,7 @@ import pandas as pd
 
 
 def main() -> None:
-  grid_path = Path("data/processed/bishkek_pm25_hourly_grid.parquet")
+  grid_path = Path("data/processed/bishkek_pm25_era5_merged.parquet")
   if not grid_path.exists():
     raise FileNotFoundError(f"Grid file not found: {grid_path}")
 

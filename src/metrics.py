@@ -94,3 +94,45 @@ def summarize_across_seeds(df_runs: pd.DataFrame) -> pd.DataFrame:
   )
   grouped.columns = [f"{col}_{stat}" for col, stat in grouped.columns]
   return grouped.reset_index()
+if __name__ == "__main__":
+  from pathlib import Path
+
+  merged_path = (
+      Path(__file__).resolve().parent.parent
+      / "data"
+      / "processed"
+      / "bishkek_pm25_era5_merged.parquet"
+  )
+
+  if merged_path.exists():
+    df = pd.read_parquet(merged_path)
+    
+    pm_col = "pm25" if "pm25" in df.columns else "value"
+    if pm_col in df.columns and "temp_c" in df.columns:
+      sub = df.dropna(subset=[pm_col, "temp_c"]).sort_values("timestamp_utc")
+      if len(sub) > 1:
+        y_true = sub[pm_col].to_numpy(dtype=np.float64)[1:]
+        y_persistence = sub[pm_col].to_numpy(dtype=np.float64)[:-1]
+       
+        y_pred = y_persistence.copy()
+        res = evaluate_forecast(
+            y_true=y_true,
+            y_pred=y_pred,
+            y_persistence=y_persistence,
+            model_name="persistence_check",
+            horizon_hours=1,
+            seed=42,
+        )
+        print("Smoke-check на доступном срезе ERA5:")
+        print(res)
+  else:
+   
+    res = evaluate_forecast(
+        y_true=[10.0, 20.0, np.nan, 40.0],
+        y_pred=[12.0, 18.0, 25.0, 35.0],
+        y_persistence=[10.0, 10.0, 20.0, 20.0],
+        model_name="dummy",
+        horizon_hours=1,
+        seed=0,
+    )
+    print("Synthetic smoke-check:", res)

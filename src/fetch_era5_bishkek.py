@@ -25,8 +25,7 @@ def main() -> None:
   days = [f"{d:02d}" for d in range(1, 32)]
 
   year_months = [
-      ("2023", [f"{m:02d}" for m in range(1, 13)]),
-      ("2024", [f"{m:02d}" for m in range(1, 7)]),
+      ("2023", ["04", "05"]),
   ]
 
   # 1. Скачиваем помесячно (меньше нагрузка на запрос -> нет cost limits exceeded)
