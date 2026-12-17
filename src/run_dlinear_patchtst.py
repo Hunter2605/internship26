@@ -52,19 +52,28 @@ class MovingAvg(nn.Module):
 
 
 class DLinearForecaster(nn.Module):
-    def __init__(self, seq_len: int, num_channels: int, kernel_size: int = 25) -> None:
+
+    def __init__(self, seq_len: int, num_channels: int, kernel_size: int = 25, dropout: float = 0.2) -> None:
         super().__init__()
         self.decomp = MovingAvg(kernel_size=kernel_size)
-        self.linear_seasonal = nn.Linear(seq_len * num_channels, 1)
-        self.linear_trend = nn.Linear(seq_len * num_channels, 1)
+        self.norm = nn.LayerNorm(num_channels)
+        self.time_seasonal = nn.Linear(seq_len, 1)
+        self.time_trend = nn.Linear(seq_len, 1)
+        self.dropout = nn.Dropout(dropout)
+        self.channel_head = nn.Linear(num_channels * 2, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # x: (B, L, C)
+        x = torch.clamp(x, -10.0, 10.0)
+        x = self.norm(x)
         trend = self.decomp(x)
         seasonal = x - trend
-        b = x.shape[0]
-        out = self.linear_seasonal(seasonal.reshape(b, -1)) + self.linear_trend(trend.reshape(b, -1))
-        return out.squeeze(-1)
+
+        # (B, L, C) -> (B, C, L) -> (B, C, 1) -> (B, C)
+        s_out = self.time_seasonal(seasonal.permute(0, 2, 1)).squeeze(-1)
+        t_out = self.time_trend(trend.permute(0, 2, 1)).squeeze(-1)
+        feat = self.dropout(torch.cat([s_out, t_out], dim=-1))
+        return self.channel_head(feat).squeeze(-1)
 
 
 class PatchTSTForecaster(nn.Module):
@@ -190,6 +199,7 @@ def train_and_predict(
             pred = model(xb)
             loss = criterion(pred, yb)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
 
     model.eval()
