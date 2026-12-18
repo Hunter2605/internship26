@@ -9,7 +9,7 @@ import pandas as pd
 from statsmodels.tsa.ar_model import AutoReg
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
-from metrics import evaluate_forecast
+from metrics import evaluate_forecast, save_predictions
 
 HORIZONS: Dict[str, int] = {
     "1d": 24,
@@ -48,6 +48,7 @@ def main() -> None:
 
     folds_meta = json.loads((splits_dir / "walk_forward_folds.json").read_text(encoding="utf-8"))
     rows: List[dict] = []
+    pred_dfs: List[pd.DataFrame] = []
 
     for fold in folds_meta:
         fold_name = str(fold["name"])
@@ -63,6 +64,7 @@ def main() -> None:
 
             y_true = y_true_all[valid_mask]
             y_pers = pm_test_now[valid_mask]
+            ts_valid = pd.to_datetime(test_df.index[valid_mask], utc=True)
 
             res_pers = evaluate_forecast(
                 y_true=y_true,
@@ -102,8 +104,24 @@ def main() -> None:
             res_sarima["horizon_label"] = label
             rows.append(res_sarima)
 
+            for m_name, m_pred in [
+                ("persistence", y_pers),
+                ("ar_24", ar_pred_all[valid_mask]),
+                ("sarima_24", sarima_pred_all[valid_mask]),
+            ]:
+                pred_dfs.append(pd.DataFrame({
+                    "fold": fold_name,
+                    "horizon_label": label,
+                    "model": m_name,
+                    "seed": 0,
+                    "timestamp_utc": ts_valid,
+                    "y_true": y_true,
+                    "y_pred": m_pred,
+                }))
+
     df_out = pd.DataFrame(rows)
     df_out.to_csv(results_path, index=False)
+    save_predictions(pd.concat(pred_dfs, ignore_index=True), ["persistence", "ar_24", "sarima_24"])
     print(f"Сохранено {len(df_out)} строк метрик в {results_path}")
     print(df_out[["fold", "horizon_label", "model", "mae", "rmse", "skill_mae_vs_persistence"]].to_string(index=False))
 

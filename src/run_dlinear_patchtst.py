@@ -12,7 +12,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from features import add_causal_features, scale_fold_features
-from metrics import evaluate_forecast, summarize_across_seeds
+from metrics import evaluate_forecast, save_predictions, summarize_across_seeds
 
 HORIZONS: Dict[str, int] = {
     "1d": 24,
@@ -223,6 +223,7 @@ def main() -> None:
 
     folds_meta = json.loads((splits_dir / "walk_forward_folds.json").read_text(encoding="utf-8"))
     new_rows: List[dict] = []
+    pred_dfs: List[pd.DataFrame] = []
     target_models = ["dlinear", "patchtst"]
 
     for fold in folds_meta:
@@ -252,6 +253,7 @@ def main() -> None:
             X_tr_seq, y_tr_seq, _ = build_sequences(X_tr_all, y_tr_all, v_tr_all, lookback=LOOKBACK)
             X_te_seq, y_true_seq, te_idxs = build_sequences(X_te_all, y_te_all, v_te_all, lookback=LOOKBACK)
             y_pers_seq = pm_test_now[te_idxs]
+            ts_valid = pd.to_datetime(test_feat.index[te_idxs], utc=True)
 
             for model_name in target_models:
                 for seed in SEEDS:
@@ -274,6 +276,15 @@ def main() -> None:
                     res["fold"] = fold_name
                     res["horizon_label"] = label
                     new_rows.append(res)
+                    pred_dfs.append(pd.DataFrame({
+                        "fold": fold_name,
+                        "horizon_label": label,
+                        "model": model_name,
+                        "seed": seed,
+                        "timestamp_utc": ts_valid,
+                        "y_true": y_true_seq,
+                        "y_pred": y_pred,
+                    }))
                 print(f"[{fold_name} | {label}] {model_name}: finished 5 seeds")
 
     df_new = pd.DataFrame(new_rows)
@@ -289,6 +300,7 @@ def main() -> None:
         df_combined = df_new
 
     df_combined.to_csv(results_path, index=False)
+    save_predictions(pd.concat(pred_dfs, ignore_index=True), target_models)
 
     summary = summarize_across_seeds(df_new)
     print(f"\nAdded {len(df_new)} rows (DLinear + PatchTST) to {results_path}")

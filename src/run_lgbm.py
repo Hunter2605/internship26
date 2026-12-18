@@ -9,7 +9,7 @@ import pandas as pd
 from lightgbm import LGBMRegressor
 
 from features import add_causal_features
-from metrics import evaluate_forecast, summarize_across_seeds
+from metrics import evaluate_forecast, save_predictions, summarize_across_seeds
 
 HORIZONS: Dict[str, int] = {
     "1d": 24,
@@ -42,6 +42,7 @@ def main() -> None:
 
     folds_meta = json.loads((splits_dir / "walk_forward_folds.json").read_text(encoding="utf-8"))
     new_rows: List[dict] = []
+    pred_dfs: List[pd.DataFrame] = []
 
     for fold in folds_meta:
         fold_name = str(fold["name"])
@@ -72,6 +73,7 @@ def main() -> None:
             X_test = test_feat.loc[te_valid, feature_cols]
             y_true = test_feat.loc[te_valid, target_col].to_numpy(dtype=np.float64)
             y_pers = pm_test_now[te_valid]
+            ts_valid = pd.to_datetime(test_feat.index[te_valid], utc=True)
 
             for seed in SEEDS:
                 model = build_lgbm_model(seed=seed)
@@ -89,6 +91,15 @@ def main() -> None:
                 res["fold"] = fold_name
                 res["horizon_label"] = label
                 new_rows.append(res)
+                pred_dfs.append(pd.DataFrame({
+                    "fold": fold_name,
+                    "horizon_label": label,
+                    "model": "lgbm",
+                    "seed": seed,
+                    "timestamp_utc": ts_valid,
+                    "y_true": y_true,
+                    "y_pred": y_pred,
+                }))
 
     df_new = pd.DataFrame(new_rows)
 
@@ -104,6 +115,7 @@ def main() -> None:
         df_combined = df_new
 
     df_combined.to_csv(results_path, index=False)
+    save_predictions(pd.concat(pred_dfs, ignore_index=True), ["lgbm"])
 
     summary = summarize_across_seeds(df_new)
     print(f"Добавлено {len(df_new)} строк LightGBM в {results_path}")

@@ -94,6 +94,60 @@ def summarize_across_seeds(df_runs: pd.DataFrame) -> pd.DataFrame:
   )
   grouped.columns = [f"{col}_{stat}" for col, stat in grouped.columns]
   return grouped.reset_index()
+
+
+def diebold_mariano_test(
+    y_true: Iterable[float],
+    y_pred_1: Iterable[float],
+    y_pred_2: Iterable[float],
+    horizon_hours: int,
+    loss: str = "mae",
+) -> tuple[float, float]:
+  """Two-sided Diebold-Mariano test with Newey-West HAC variance up to lag h-1."""
+  from math import erf, sqrt
+
+  yt = np.asarray(list(y_true), dtype=np.float64)
+  p1 = np.asarray(list(y_pred_1), dtype=np.float64)
+  p2 = np.asarray(list(y_pred_2), dtype=np.float64)
+  mask = np.isfinite(yt) & np.isfinite(p1) & np.isfinite(p2)
+  e1 = yt[mask] - p1[mask]
+  e2 = yt[mask] - p2[mask]
+
+  power = 1 if loss.lower() == "mae" else 2
+  d = np.abs(e1) ** power - np.abs(e2) ** power
+  n = len(d)
+  if n < 2:
+    return float("nan"), float("nan")
+
+  mean_d = float(np.mean(d))
+  var_d = float(np.var(d, ddof=1))
+  for k in range(1, min(horizon_hours, n)):
+    cov = float(np.cov(d[:-k], d[k:], ddof=1)[0, 1])
+    weight = 1.0 - k / horizon_hours
+    var_d += 2.0 * weight * cov
+
+  dm_stat = mean_d / sqrt(max(var_d, 1e-12) / n)
+  p_val = 2.0 * (1.0 - 0.5 * (1.0 + erf(abs(dm_stat) / sqrt(2.0))))
+  return float(dm_stat), float(p_val)
+
+
+def save_predictions(
+    df_new: pd.DataFrame,
+    models: list[str],
+    path: str = "results/predictions.parquet",
+) -> None:
+  from pathlib import Path
+
+  out_path = Path(path)
+  out_path.parent.mkdir(parents=True, exist_ok=True)
+  if out_path.exists():
+    df_existing = pd.read_parquet(out_path)
+    if "model" in df_existing.columns:
+      df_existing = df_existing[~df_existing["model"].isin(models)]
+    df_combined = pd.concat([df_existing, df_new], ignore_index=True)
+  else:
+    df_combined = df_new
+  df_combined.to_parquet(out_path, index=False)
 if __name__ == "__main__":
   from pathlib import Path
 
