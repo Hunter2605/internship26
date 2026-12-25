@@ -15,7 +15,10 @@ dependencies:
   - requests
   - statsmodels
   - lightgbm
+  - xarray
+  - h5netcdf
   - pip:
+      - cdsapi
       - torch
       - neuralforecast
       - darts
